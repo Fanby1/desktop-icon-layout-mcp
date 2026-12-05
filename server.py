@@ -50,33 +50,40 @@ def plan(state, overrides):
     ox = Counter(icon["x"] % dx for icon in state["icons"]).most_common(1)[0][0]
     oy = Counter(icon["y"] % dy for icon in state["icons"]).most_common(1)[0][0]
     cols, rows = (state["width"] - ox) // dx, (state["height"] - oy) // dy
-    cells = {(x, y) for x in range(cols) for y in range(rows)}
-    if len(cells) < len(state["icons"]):
-        raise ValueError("The primary work area cannot fit every icon at the current spacing.")
     if any(not 0 <= i["x"] < state["width"] or not 0 <= i["y"] < state["height"] for i in state["icons"]):
         raise ValueError("Some icons are outside the primary work area. This planner supports a single work area.")
-    ranking = {
-        "game": lambda x, y: (y, abs(x - (cols - 1) / 2), x),
-        "folder": lambda x, y: (-y, abs(x - (cols - 1) / 2), x),
-        "app": lambda x, y: (x, y),
-        "file": lambda x, y: (-x, y),
-    }
-    groups = {group: [] for group in ranking}
+    groups = {group: [] for group in ("game", "folder", "app", "file")}
     for icon in state["icons"]:
         groups[category(icon, overrides)].append(icon)
     placed = []
-    # Allocate one cell to each group per round so large groups cannot claim another group's edge first.
-    slots = {}
-    for group, key in ranking.items():
-        ordered = sorted(groups[group], key=lambda i: (i["name"].casefold(), i["id"]))
-        slots[group] = (iter(ordered), sorted(cells, key=lambda p: key(*p)))
-    for _ in range(max(map(len, groups.values()))):
-        for group, (icons, preferences) in slots.items():
-            icon = next(icons, None)
-            if icon is None:
+    sizes = {group: len(icons) for group, icons in groups.items()}
+    layouts = []
+    for left in range(1, cols - 2):
+        for right in range(1, cols - left - 2):
+            middle = cols - left - right - 2
+            widths = {"app": left, "file": right, "game": middle, "folder": middle}
+            heights = {group: (sizes[group] + width - 1) // width for group, width in widths.items()}
+            if max(heights["app"], heights["file"]) > rows or heights["game"] + heights["folder"] >= rows:
                 continue
-            x, y = next(p for p in preferences if p in cells)
-            cells.remove((x, y))
+            score = sum(
+                abs(widths[group] * dx - heights[group] * dy) / max(widths[group] * dx, heights[group] * dy)
+                for group in groups if sizes[group]
+            )
+            layouts.append((score, left, right, middle, heights))
+    if not layouts:
+        raise ValueError("The current grid cannot fit four separated blocks. Smaller desktop icons create more room.")
+    _, left, right, middle, heights = min(layouts)
+    rectangles = {
+        "app": (0, (rows - heights["app"]) // 2, left),
+        "file": (cols - right, (rows - heights["file"]) // 2, right),
+        "game": (left + 1, 0, middle),
+        "folder": (left + 1, rows - heights["folder"], middle),
+    }
+    for group, (start_x, start_y, width) in rectangles.items():
+        ordered = sorted(groups[group], key=lambda i: (i["name"].casefold(), i["id"]))
+        for index, icon in enumerate(ordered):
+            row, column = divmod(index, width)
+            x, y = start_x + column, start_y + row
             placed.append({**icon, "group": group, "x": ox + x * dx, "y": oy + y * dy})
     return placed
 

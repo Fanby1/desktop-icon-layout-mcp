@@ -1,6 +1,6 @@
 # Windows Desktop Icon Layout MCP
 
-A local Windows MCP server that arranges desktop icons in four zones: apps on the left, games at the top, folders at the bottom, and loose files on the right. It uses the Windows Shell `IFolderView` API to update view coordinates.
+A local Windows MCP server that arranges desktop icons in four zones: apps on the left, games at the top, folders at the bottom, and loose files on the right. It fits compact rectangular blocks with empty grid rows or columns between neighboring groups. It uses the Windows Shell `IFolderView` API to update view coordinates.
 
 ## Requirements
 
