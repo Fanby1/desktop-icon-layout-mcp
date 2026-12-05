@@ -23,6 +23,8 @@ The preview prints the proposed grid coordinates. Apply saves the prior position
 
 The classifier recognizes common shortcuts, folders, installers and a starter list of game names. Pass `--overrides path.json` to preview or apply a JSON map such as `{"My game":"game","Website":"app"}`. Keys are desktop display names. Valid values are `game`, `app`, `folder` and `file`.
 
+For a custom application order, set `DESKTOP_LAYOUT_APP_ORDER` to the path of a JSON array of desktop display names. When the desktop has no loose files, set `DESKTOP_LAYOUT_APP_SECTIONS` to the path of a JSON array of five name arrays to arrange the applications in five blocks separated by empty grid lines. List every application once, in the order you want it displayed. For example, a section file can look like `[["System App"],["Office App"],["Editor"],["Remote Client"],["Messenger"]]` on a desktop with those five applications. Preview before applying, especially after adding or deleting shortcuts.
+
 ## MCP
 
 Configure a local stdio server with command `python` and the absolute path to `server.py` as its first argument. Example for Codex TOML:

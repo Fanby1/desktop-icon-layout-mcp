@@ -1,6 +1,7 @@
 """Local stdio MCP server and command-line interface for Windows desktop layouts."""
 import argparse
 from collections import Counter
+from itertools import product
 import json
 import msvcrt
 import os
@@ -55,6 +56,10 @@ def plan(state, overrides):
     groups = {group: [] for group in ("game", "folder", "app", "file")}
     for icon in state["icons"]:
         groups[category(icon, overrides)].append(icon)
+    app_sections = os.environ.get("DESKTOP_LAYOUT_APP_SECTIONS")
+    if app_sections and not groups["file"]:
+        sections = json.loads(Path(app_sections).read_text(encoding="utf-8-sig"))
+        return plan_app_sections(groups, sections, cols, rows, ox, oy, dx, dy)
     placed = []
     sizes = {group: len(icons) for group, icons in groups.items()}
     layouts = []
@@ -81,10 +86,62 @@ def plan(state, overrides):
     }
     for group, (start_x, start_y, width) in rectangles.items():
         ordered = sorted(groups[group], key=lambda i: (i["name"].casefold(), i["id"]))
+        if group == "app" and os.environ.get("DESKTOP_LAYOUT_APP_ORDER"):
+            names = json.loads(Path(os.environ["DESKTOP_LAYOUT_APP_ORDER"]).read_text(encoding="utf-8-sig"))
+            priority = {name: index for index, name in enumerate(names)}
+            ordered.sort(key=lambda icon: priority.get(icon["name"], len(priority)))
         for index, icon in enumerate(ordered):
             row, column = divmod(index, width)
             x, y = start_x + column, start_y + row
             placed.append({**icon, "group": group, "x": ox + x * dx, "y": oy + y * dy})
+    return placed
+
+
+def plan_app_sections(groups, sections, cols, rows, ox, oy, dx, dy):
+    if not isinstance(sections, list) or len(sections) != 5 or any(
+        not isinstance(section, list) or not section or any(not isinstance(name, str) for name in section)
+        for section in sections
+    ):
+        raise ValueError("Application sections must be five nonempty arrays of display names.")
+    by_name = {icon["name"]: icon for icon in groups["app"]}
+    names = [name for section in sections for name in section]
+    if len(names) != len(groups["app"]) or set(names) != by_name.keys():
+        raise ValueError("Application sections must list every application exactly once.")
+    plans = []
+    for split in range(1, len(sections)):
+        for top_height in range(1, rows - 1):
+            bottom_height = rows - top_height - 1
+            heights = [top_height] * split + [bottom_height] * (len(sections) - split)
+            minimum = [(len(section) + height - 1) // height for section, height in zip(sections, heights)]
+            for widths in product(*(range(width, width + 3) for width in minimum)):
+                left = max(sum(widths[:split]) + split - 1, sum(widths[split:]) + len(sections) - split - 1)
+                middle = cols - left - 1
+                if middle < 1:
+                    continue
+                game_rows = (len(groups["game"]) + middle - 1) // middle
+                folder_rows = (len(groups["folder"]) + middle - 1) // middle
+                if game_rows + folder_rows >= rows:
+                    continue
+                shape = sum(abs(width * dx - ((len(section) + width - 1) // width) * dy)
+                            for section, width in zip(sections, widths))
+                plans.append((shape, left, split, top_height, widths, folder_rows))
+    if not plans:
+        raise ValueError("The app sections do not fit with empty grid lines.")
+    _, left, split, top_height, widths, folder_rows = min(plans)
+    placed = []
+
+    def add(icons, group, x, y, width):
+        for index, icon in enumerate(icons):
+            row, column = divmod(index, width)
+            placed.append({**icon, "group": group, "x": ox + (x + column) * dx, "y": oy + (y + row) * dy})
+
+    for start, stop, y in ((0, split, 0), (split, len(sections), top_height + 1)):
+        x = 0
+        for index in range(start, stop):
+            add([by_name[name] for name in sections[index]], "app", x, y, widths[index])
+            x += widths[index] + 1
+    for group, y in (("game", 0), ("folder", rows - folder_rows)):
+        add(sorted(groups[group], key=lambda icon: icon["name"].casefold()), group, left + 1, y, cols - left - 1)
     return placed
 
 
